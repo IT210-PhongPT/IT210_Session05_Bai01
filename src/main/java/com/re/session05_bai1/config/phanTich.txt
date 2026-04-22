@@ -1,0 +1,135 @@
+# BÀI 1 – PHÁ ÁN LỖI KẾT XUẤT GIAO DIỆN
+
+**Package:** `com.restaurant.bai1`
+**Môi trường:** Jakarta EE 11 · Spring WebMVC 7.0.6 · Thymeleaf Spring6 3.1.3 · Thymeleaf Layout Dialect 3.4.0
+
+---
+
+## 1. Phân tích đoạn code sai (Hiện trường giả)
+
+```java
+@Bean
+public SpringResourceTemplateResolver templateResolver() {
+    SpringResourceTemplateResolver resolver = new SpringResourceTemplateResolver();
+    resolver.setPrefix("/WEB-INF/views");   // ← LỖI 1 + LỖI 2
+    resolver.setSuffix(".jsp");             // ← LỖI 3
+    resolver.setCharacterEncoding("UTF-8");
+    return resolver;
+}
+```
+
+---
+
+## 2. Danh sách lỗi & giải thích
+
+### ❌ LỖI 1 — Prefix thiếu dấu `/` ở cuối
+
+| | Giá trị |
+|---|---|
+| **SAI** | `"/WEB-INF/views"` |
+| **ĐÚNG** | `"/WEB-INF/templates/"` |
+
+**Giải thích:**
+Thymeleaf ghép `prefix + viewName + suffix` để tạo đường dẫn đầy đủ tới file template.
+Nếu prefix không có dấu `/` ở cuối, đường dẫn bị sai:
+
+```
+/WEB-INF/viewsindex.html   ← SAI (không tìm được file)
+/WEB-INF/templates/index.html   ← ĐÚNG
+```
+
+---
+
+### ❌ LỖI 2 — Sai tên thư mục: `views` thay vì `templates`
+
+| | Giá trị |
+|---|---|
+| **SAI** | `"/WEB-INF/views"` |
+| **ĐÚNG** | `"/WEB-INF/templates/"` |
+
+**Giải thích:**
+Theo quy ước chuẩn của Thymeleaf trong Spring MVC, file template HTML được đặt tại
+`/WEB-INF/templates/`. Sử dụng thư mục `views` là tàn dư từ cấu hình JSP cũ.
+Dù có thể đổi tên thư mục tùy ý, yêu cầu bài tập chỉ định rõ phải dùng `/WEB-INF/templates/`.
+
+---
+
+### ❌ LỖI 3 — Suffix `.jsp` không hợp lệ với Thymeleaf
+
+| | Giá trị |
+|---|---|
+| **SAI** | `".jsp"` |
+| **ĐÚNG** | `".html"` |
+
+**Giải thích:**
+Thymeleaf là template engine xử lý file **HTML**, không phải JSP.
+- JSP được biên dịch bởi Servlet Container (Tomcat) thành Servlet Java.
+- Thymeleaf đọc và xử lý file `.html` trực tiếp tại runtime.
+
+Nếu để `.jsp`, Thymeleaf sẽ tìm file `*.jsp` nhưng không tìm thấy → lỗi 500.
+
+---
+
+### ❌ LỖI 4 — Thiếu `TemplateMode.HTML` (thiếu khai báo tường minh)
+
+**Giải thích:**
+Cần đặt rõ `resolver.setTemplateMode(TemplateMode.HTML)`.
+Không khai báo có thể dẫn đến parser không nhận diện đúng loại template, nhất là trong môi trường Jakarta EE 11.
+
+---
+
+### ❌ LỖI 5 — Thiếu `SpringTemplateEngine` và `ThymeleafViewResolver` (nghiêm trọng nhất)
+
+**Giải thích:**
+Đây là lỗi **cốt lõi** gây ra lỗi 500. Một cấu hình Thymeleaf hoàn chỉnh cần **3 bean** kết nối thành chuỗi:
+
+```
+SpringResourceTemplateResolver
+        ↓
+SpringTemplateEngine   ← THIẾU trong code gốc
+        ↓
+ThymeleafViewResolver  ← THIẾU trong code gốc
+```
+
+- **`SpringTemplateEngine`**: Nhận `TemplateResolver`, xử lý biểu thức `th:*`, tích hợp Spring EL.
+- **`ThymeleafViewResolver`**: Được Spring MVC gọi khi Controller trả về tên view. Nếu thiếu bean này, Spring MVC không biết dùng Thymeleaf để render → `No view resolver for view 'index'` → lỗi 500.
+
+---
+
+## 3. Tóm tắt so sánh trước – sau
+
+| Điểm | Code Sai | Code Đúng |
+|---|---|---|
+| Prefix | `/WEB-INF/views` | `/WEB-INF/templates/` |
+| Suffix | `.jsp` | `.html` |
+| TemplateMode | Không khai báo | `TemplateMode.HTML` |
+| SpringTemplateEngine | **Thiếu** | ✅ Đã thêm |
+| ThymeleafViewResolver | **Thiếu** | ✅ Đã thêm |
+| LayoutDialect | Không có | ✅ Đã thêm |
+
+---
+
+## 4. Cấu trúc thư mục chuẩn sau khi sửa
+
+```
+src/
+└── main/
+    ├── java/
+    │   └── com/restaurant/bai1/
+    │       └── WebConfig.java          ← File đã sửa
+    └── webapp/
+        └── WEB-INF/
+            └── templates/              ← Thư mục chứa file HTML
+                └── index.html
+```
+
+---
+
+## 5. Kết luận
+
+Lỗi cốt lõi là lập trình viên cũ **chỉ copy cấu hình JSP sang Thymeleaf mà không hiểu sự khác biệt kiến trúc**:
+
+- JSP dùng `InternalResourceViewResolver` → chỉ cần 1 bean, trỏ tới `.jsp`.
+- Thymeleaf cần **chuỗi 3 bean**: `TemplateResolver → TemplateEngine → ViewResolver`, trỏ tới `.html`.
+
+Việc thiếu `SpringTemplateEngine` và `ThymeleafViewResolver` là nguyên nhân trực tiếp gây ra lỗi HTTP 500.
